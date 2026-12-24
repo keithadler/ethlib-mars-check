@@ -8,6 +8,7 @@ instead of quietly using an old number.
 
     python tools/extract_spec.py /path/to/consensus-specs > data/spec_constants.json
 """
+import datetime as dt
 import json
 import re
 import subprocess
@@ -37,13 +38,17 @@ def main(root: Path) -> dict:
     cfg = "configs/mainnet.yaml"
     val("SLOT_DURATION_MS", cfg, r"^SLOT_DURATION_MS:\s*(\d+)")
     val("ATTESTATION_DUE_BPS", cfg, r"^ATTESTATION_DUE_BPS:\s*(\d+)")
-    val("AGGREGATE_DUE_BPS", cfg, r"^AGGREGATE_DUE_BPS:\s*(\d+)")
+    val("ATTESTATION_DUE_BPS_GLOAS", cfg, r"^ATTESTATION_DUE_BPS_GLOAS:\s*(\d+)")
+    # The fork schedule. The date is the one the config file states beside the epoch.
+    utc = lambda s: dt.datetime.strptime(s, "%B %d, %Y, %I:%M:%S%p").strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    for fork in ("FULU", "GLOAS"):
+        val(f"{fork}_FORK_EPOCH", cfg, rf"^{fork}_FORK_EPOCH:\s*(\d+)")
+        val(f"{fork}_FORK_TIME", cfg, rf"^{fork}_FORK_EPOCH:\s*\d+\s*#\s*(.+?) UTC", cast=utc)
     val("INACTIVITY_SCORE_BIAS", cfg, r"^INACTIVITY_SCORE_BIAS:\s*(\d+)")
     val("EJECTION_BALANCE", cfg, r"^EJECTION_BALANCE:\s*(\d+)")
     val("SAMPLES_PER_SLOT", cfg, r"^SAMPLES_PER_SLOT:\s*(\d+)")
     val("CUSTODY_REQUIREMENT", cfg, r"^CUSTODY_REQUIREMENT:\s*(\d+)")
     val("NUMBER_OF_CUSTODY_GROUPS", cfg, r"^NUMBER_OF_CUSTODY_GROUPS:\s*(\d+)")
-    val("MAXIMUM_GOSSIP_CLOCK_DISPARITY", cfg, r"^MAXIMUM_GOSSIP_CLOCK_DISPARITY:\s*(\d+)")
 
     # The newest entry of BLOB_SCHEDULE is the blob limit in force.
     text = (root / cfg).read_text().splitlines()
@@ -66,7 +71,9 @@ def main(root: Path) -> dict:
         r"^INACTIVITY_PENALTY_QUOTIENT_BELLATRIX:\s*(\d+)")
     val("FIELD_ELEMENTS_PER_BLOB", "presets/mainnet/deneb.yaml", r"^FIELD_ELEMENTS_PER_BLOB:\s*(\d+)")
     val("NUMBER_OF_COLUMNS", "presets/mainnet/fulu.yaml", r"^NUMBER_OF_COLUMNS:\s*(\d+)")
-    val("MAX_EFFECTIVE_BALANCE", "presets/mainnet/phase0.yaml", r"^MAX_EFFECTIVE_BALANCE:\s*(\d+)")
+    for name in ("EFFECTIVE_BALANCE_INCREMENT", "HYSTERESIS_QUOTIENT", "HYSTERESIS_DOWNWARD_MULTIPLIER"):
+        val(name, "presets/mainnet/phase0.yaml", rf"^{name}:\s*(\d+)")
+    val("MIN_ACTIVATION_BALANCE", "presets/mainnet/electra.yaml", r"^MIN_ACTIVATION_BALANCE:\s*(\d+)")
 
     alt = "specs/altair/beacon-chain.md"
     val("TIMELY_SOURCE_WEIGHT", alt, r"`TIMELY_SOURCE_WEIGHT`\s*\|\s*`Uint64\((\d+)\)`")
@@ -82,18 +89,28 @@ def main(root: Path) -> dict:
         line, _ = find(root, rel, re.escape(snippet))
         out["rules"][name] = {"source": f"{rel}:{line}", "code": snippet}
 
-    den = "specs/deneb/beacon-chain.md"
-    rule("source_timely", den, "inclusion_delay <= integer_squareroot(SLOTS_PER_EPOCH)")
-    rule("head_timely", den, "inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY")
-    rule("source_must_match", den, "assert is_matching_source")
-    rule("source_is_current_or_previous_justified", den, "justified_checkpoint = state.previous_justified_checkpoint")
-    ele = "specs/electra/beacon-chain.md"
-    rule("inclusion_window", ele, "assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))")
-    rule("min_inclusion_delay", ele, "assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot")
+    # `fulu` still uses the Deneb flags and the Electra processing; `gloas` restates both.
+    for fork, flags, proc in (("fulu", "specs/deneb/beacon-chain.md", "specs/electra/beacon-chain.md"),
+                              ("gloas", "specs/gloas/beacon-chain.md", "specs/gloas/beacon-chain.md")):
+        rule(f"{fork}_source_must_match", flags, "assert is_matching_source")
+        rule(f"{fork}_target_needs_epoch_start_root", flags, "target_root = get_block_root(state, data.target.epoch)")
+        rule(f"{fork}_source_timely", flags, "inclusion_delay <= integer_squareroot(SLOTS_PER_EPOCH)")
+        rule(f"{fork}_head_timely", flags, "inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY")
+        rule(f"{fork}_inclusion_window", proc,
+             "assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))")
+        rule(f"{fork}_min_inclusion_delay", proc, "assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot")
+    rule("justification_two_thirds", "specs/phase0/beacon-chain.md",
+         "if current_epoch_target_balance * 3 >= total_active_balance * 2:")
+    rule("missed_source_or_target_is_penalized", "specs/altair/beacon-chain.md",
+         "elif flag_index != TIMELY_HEAD_FLAG_INDEX:")
     rule("leak_trigger", "specs/phase0/beacon-chain.md",
          "return get_finality_delay(state) > MIN_EPOCHS_TO_INACTIVITY_PENALTY")
     rule("inactivity_score_bias", "specs/altair/beacon-chain.md", "state.inactivity_scores[index] += INACTIVITY_SCORE_BIAS")
-    rule("attestation_due", "specs/phase0/fork-choice.md", "return get_slot_component_duration_ms(ATTESTATION_DUE_BPS)")
+    rule("ejection", "specs/electra/beacon-chain.md", "and validator.effective_balance <= EJECTION_BALANCE")
+    rule("sampling_size", "specs/fulu/das-core.md", "sampling_size = max(SAMPLES_PER_SLOT, custody_group_count)")
+    rule("gloas_finalized_payload", "specs/gloas/fork-choice.md",
+         "`finalized_block_hash = finalized_block_bid.parent_block_hash`")
+    rule("sign_at_block_or_deadline", "specs/phase0/validator.md", "slot -- whichever comes first.")
     return out
 
 

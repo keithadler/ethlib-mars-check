@@ -1,45 +1,57 @@
 {
-  "consensus_specs_commit": "8a80ffa82bd49aac0dd6db17f9e8150aa257fbc2",
+  "consensus_specs_commit": "f6c5571616b2e22b1975a7da6757a026f909c49b",
   "values": {
     "SLOT_DURATION_MS": {
       "value": 12000,
-      "source": "configs/mainnet.yaml:74"
+      "source": "configs/mainnet.yaml:77"
     },
     "ATTESTATION_DUE_BPS": {
       "value": 3333,
-      "source": "configs/mainnet.yaml:86"
+      "source": "configs/mainnet.yaml:89"
     },
-    "AGGREGATE_DUE_BPS": {
-      "value": 6667,
-      "source": "configs/mainnet.yaml:88"
+    "ATTESTATION_DUE_BPS_GLOAS": {
+      "value": 2500,
+      "source": "configs/mainnet.yaml:103"
+    },
+    "FULU_FORK_EPOCH": {
+      "value": 411392,
+      "source": "configs/mainnet.yaml:57"
+    },
+    "FULU_FORK_TIME": {
+      "value": "2025-12-03T21:49:11Z",
+      "source": "configs/mainnet.yaml:57"
+    },
+    "GLOAS_FORK_EPOCH": {
+      "value": 505600,
+      "source": "configs/mainnet.yaml:60"
+    },
+    "GLOAS_FORK_TIME": {
+      "value": "2027-01-26T14:40:23Z",
+      "source": "configs/mainnet.yaml:60"
     },
     "INACTIVITY_SCORE_BIAS": {
       "value": 4,
-      "source": "configs/mainnet.yaml:123"
+      "source": "configs/mainnet.yaml:130"
     },
     "EJECTION_BALANCE": {
       "value": 16000000000,
-      "source": "configs/mainnet.yaml:127"
+      "source": "configs/mainnet.yaml:134"
     },
     "SAMPLES_PER_SLOT": {
       "value": 8,
-      "source": "configs/mainnet.yaml:212"
+      "source": "configs/mainnet.yaml:227"
     },
     "CUSTODY_REQUIREMENT": {
       "value": 4,
-      "source": "configs/mainnet.yaml:214"
+      "source": "configs/mainnet.yaml:229"
     },
     "NUMBER_OF_CUSTODY_GROUPS": {
       "value": 128,
-      "source": "configs/mainnet.yaml:208"
-    },
-    "MAXIMUM_GOSSIP_CLOCK_DISPARITY": {
-      "value": 500,
-      "source": "configs/mainnet.yaml:180"
+      "source": "configs/mainnet.yaml:223"
     },
     "MAX_BLOBS_PER_BLOCK_LATEST": {
       "value": 21,
-      "source": "configs/mainnet.yaml:246"
+      "source": "configs/mainnet.yaml:269"
     },
     "SLOTS_PER_EPOCH": {
       "value": 32,
@@ -65,9 +77,21 @@
       "value": 128,
       "source": "presets/mainnet/fulu.yaml:17"
     },
-    "MAX_EFFECTIVE_BALANCE": {
+    "EFFECTIVE_BALANCE_INCREMENT": {
+      "value": 1000000000,
+      "source": "presets/mainnet/phase0.yaml:27"
+    },
+    "HYSTERESIS_QUOTIENT": {
+      "value": 4,
+      "source": "presets/mainnet/phase0.yaml:14"
+    },
+    "HYSTERESIS_DOWNWARD_MULTIPLIER": {
+      "value": 1,
+      "source": "presets/mainnet/phase0.yaml:16"
+    },
+    "MIN_ACTIVATION_BALANCE": {
       "value": 32000000000,
-      "source": "presets/mainnet/phase0.yaml:25"
+      "source": "presets/mainnet/electra.yaml:6"
     },
     "TIMELY_SOURCE_WEIGHT": {
       "value": 14,
@@ -91,29 +115,61 @@
     }
   },
   "rules": {
-    "source_timely": {
-      "source": "specs/deneb/beacon-chain.md:350",
-      "code": "inclusion_delay <= integer_squareroot(SLOTS_PER_EPOCH)"
-    },
-    "head_timely": {
-      "source": "specs/deneb/beacon-chain.md:355",
-      "code": "inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY"
-    },
-    "source_must_match": {
+    "fulu_source_must_match": {
       "source": "specs/deneb/beacon-chain.md:347",
       "code": "assert is_matching_source"
     },
-    "source_is_current_or_previous_justified": {
-      "source": "specs/deneb/beacon-chain.md:334",
-      "code": "justified_checkpoint = state.previous_justified_checkpoint"
+    "fulu_target_needs_epoch_start_root": {
+      "source": "specs/deneb/beacon-chain.md:338",
+      "code": "target_root = get_block_root(state, data.target.epoch)"
     },
-    "inclusion_window": {
-      "source": "specs/electra/beacon-chain.md:1646",
+    "fulu_source_timely": {
+      "source": "specs/deneb/beacon-chain.md:350",
+      "code": "inclusion_delay <= integer_squareroot(SLOTS_PER_EPOCH)"
+    },
+    "fulu_head_timely": {
+      "source": "specs/deneb/beacon-chain.md:355",
+      "code": "inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY"
+    },
+    "fulu_inclusion_window": {
+      "source": "specs/electra/beacon-chain.md:1669",
       "code": "assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))"
     },
-    "min_inclusion_delay": {
-      "source": "specs/electra/beacon-chain.md:1648",
+    "fulu_min_inclusion_delay": {
+      "source": "specs/electra/beacon-chain.md:1671",
       "code": "assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot"
+    },
+    "gloas_source_must_match": {
+      "source": "specs/gloas/beacon-chain.md:1409",
+      "code": "assert is_matching_source"
+    },
+    "gloas_target_needs_epoch_start_root": {
+      "source": "specs/gloas/beacon-chain.md:1390",
+      "code": "target_root = get_block_root(state, data.target.epoch)"
+    },
+    "gloas_source_timely": {
+      "source": "specs/gloas/beacon-chain.md:1412",
+      "code": "inclusion_delay <= integer_squareroot(SLOTS_PER_EPOCH)"
+    },
+    "gloas_head_timely": {
+      "source": "specs/gloas/beacon-chain.md:1416",
+      "code": "inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY"
+    },
+    "gloas_inclusion_window": {
+      "source": "specs/gloas/beacon-chain.md:2421",
+      "code": "assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))"
+    },
+    "gloas_min_inclusion_delay": {
+      "source": "specs/gloas/beacon-chain.md:2423",
+      "code": "assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot"
+    },
+    "justification_two_thirds": {
+      "source": "specs/phase0/beacon-chain.md:1983",
+      "code": "if current_epoch_target_balance * 3 >= total_active_balance * 2:"
+    },
+    "missed_source_or_target_is_penalized": {
+      "source": "specs/altair/beacon-chain.md:483",
+      "code": "elif flag_index != TIMELY_HEAD_FLAG_INDEX:"
     },
     "leak_trigger": {
       "source": "specs/phase0/beacon-chain.md:2033",
@@ -123,9 +179,21 @@
       "source": "specs/altair/beacon-chain.md:766",
       "code": "state.inactivity_scores[index] += INACTIVITY_SCORE_BIAS"
     },
-    "attestation_due": {
-      "source": "specs/phase0/fork-choice.md:584",
-      "code": "return get_slot_component_duration_ms(ATTESTATION_DUE_BPS)"
+    "ejection": {
+      "source": "specs/electra/beacon-chain.md:1091",
+      "code": "and validator.effective_balance <= EJECTION_BALANCE"
+    },
+    "sampling_size": {
+      "source": "specs/fulu/das-core.md:359",
+      "code": "sampling_size = max(SAMPLES_PER_SLOT, custody_group_count)"
+    },
+    "gloas_finalized_payload": {
+      "source": "specs/gloas/fork-choice.md:119",
+      "code": "`finalized_block_hash = finalized_block_bid.parent_block_hash`"
+    },
+    "sign_at_block_or_deadline": {
+      "source": "specs/phase0/validator.md:614",
+      "code": "slot -- whichever comes first."
     }
   }
 }

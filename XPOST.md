@@ -1,46 +1,50 @@
 I checked ethereum/EthLib two ways. Does it cover Ethereum? And would any of it break between Mars and Earth?
 
-Short answer: it covers a slice, the library itself is fine on Mars, and Ethereum's consensus is not.
+Short answer: it now covers most of what I looked for, the library itself is fine on Mars, and Ethereum's consensus is not.
 
 WHAT IT COVERS
 
-I read the source, not the README. Against a 16-item list of Ethereum primitives, EthLib has 8: BLS12-381 FastAggregateVerify and key aggregation, KZG blob proofs, PeerDAS cells and recovery, XMSS, SHA-256, SSZ (a pinned dependency), and the libp2p varint.
+I read the source, not the README. Against my own 16-item list of Ethereum building blocks, EthLib defines 15: BLS signatures, KZG and PeerDAS, SHA-256, Keccak-256, secp256k1, RLP, SSZ, the trie, the libp2p varint, the EVM, the beacon state transition and fork choice.
 
-It does not have BLS signing, Keccak-256, secp256k1, RLP, the trie, the EVM, the state transition or fork choice. That matches what it says it is: verified consensus-layer cryptography, not Ethereum.
+The one missing is XMSS, the post-quantum signature scheme. It was there in October and was removed on December 4.
 
-No sorry, no axiom. Two native_decide known answers in the XMSS proofs, both listed in its own baseline.
+It is moving fast. In October the same list came to 8 of 16.
+
+Defined is not proved. EthLib's own count: at the newest fork, 1,684 consensus rules are mentioned by some theorem, and 107 have their main contract proved. No sorry, no axiom, no native_decide in the source.
 
 THE LIBRARY ON MARS
 
-Its source reads no clock, no network, no randomness. A signature or a KZG proof checks the same 20 light-minutes away.
+Nothing in its source can read a clock, a network or randomness. A signature or a KZG proof checks the same 20 light-minutes away.
 
 THE PROTOCOL ON MARS
 
-Real NASA/JPL ephemeris, 2026 to 2030: Mars is 5.4 to 21.2 light-minutes from Earth. Ethereum wants a vote within 4 seconds of a slot starting.
+Real NASA/JPL ephemeris, October 2026 to 2030: Mars is 5.4 to 21.2 light-minutes from Earth. Ethereum wants a vote within 4 seconds of a slot starting, and within 3 once the Gloas fork arrives, scheduled for January 26, 2027.
 
-I applied the consensus spec's own rules. Every number is read out of the spec at a pinned commit, with its line.
+Every Ethereum number is read out of the consensus spec at a pinned commit, with its line.
 
-A head vote has to reach Earth within 8 seconds, a source vote within 56. Mars never gets closer than 323.
+A vote has to name the first block of its epoch, the target. A validator that signs on time can only do that if it is within 375 seconds of Earth. Mars never gets closer than 323.
 
-A vote's source must match the latest justified checkpoint, which moves every 6.4 minutes. Seen from Mars it is always stale by the light delay. Once that passes 376 seconds, nothing a Mars validator signs can count. That is 92% of days.
+So a Mars validator that follows the guide earns a target vote on 119 of 1,527 days, in at most 5 of 32 slots. Its penalties are bigger than its rewards every single day. At its very best it loses 59% of what a perfect validator would earn.
 
-On the other 8%, at most 16% of its votes count, for 7.5% of the full reward. No head or source vote, ever.
+There is one trick. Ignore the deadline, wait for the target block to reach Mars, then sign. The vote gets home minutes late, but a block can still carry it until the end of the next epoch. That nets 22% of a perfect validator's rewards on 123 days, if proposers on Earth pick up votes that old. Past 378 seconds even that stops.
 
-I also proved the core of this in Lean (core Lean, no Mathlib, re-checked with an independent kernel): no vote counts past 376 seconds, the bound is exact, a head vote needs 8 seconds, a source vote 56, and a vote can count on exactly 119 of 1,527 days. The theorems are about my reading of the spec's rules, not an executable spec.
+A head vote needs Mars within 6 seconds, whatever you try. Not once in these four years.
+
+I proved these limits in Lean (core Lean, no Mathlib). And I ran the model against Ethereum's own executable spec: 5,690 votes compared, 0 disagreements.
 
 WHAT STILL WORKS
 
-A light client: it runs at most 0.35 hours behind, and its committee rotates every 27.3. Ordinary transactions too, seen finalized from Mars in 24 to 62 minutes. That is the speed of light, not a flaw.
+A light client: 5 to 21 minutes behind Earth, on about 32 bits a second. Ordinary transactions too, seen finalized from Mars in 24 to 62 minutes. 13 to 19 of those are Ethereum's own wait for finality. The rest is the speed of light.
+
+Both stop for about two weeks every two years, when the Sun is in the way.
 
 WHAT ALSO DOESN'T
 
-Data availability sampling: one sample is a 646 second round trip at best, and the vote is due in 4. And a full node at the blob cap: 1.84 Mbit/s of blobs needed, against 1.75 on NASA's best orbiter link.
+Data availability sampling in time to vote: the columns arrive 323 seconds late at best. And a full node at the blob cap: 235 kbit/s for its sampled columns alone, against 2 kbit/s, the top command rate to NASA's Mars Reconnaissance Orbiter.
 
 WHAT I DID NOT DO
 
-I did not run the model or the proofs against the executable spec. They are my reading of the spec text, with the generous reading chosen so a "no" is firm. The link rates are one orbiter's. It models Ethereum's consensus timing, not rollups or a design built for the distance.
-
-I also tried to rebuild EthLib's proofs. 3,543 of 3,557 jobs finished with no error, then one file stalled on my 12 GB machine and I could not get it through. So I am not claiming I re-verified them.
+I did not rebuild EthLib's proofs. Its own CI did at this commit, and passed. The link rate is one orbiter's, and a real Earth-Mars network would change it. I scored attestations only, on a healthy chain with a block in every slot. Mars also comes closer after 2030, down to 190 seconds in 2035. And this is Ethereum's consensus timing, not rollups or a design built for the distance.
 
 Repo, data, tests and the four charts: github.com/keithadler/ethlib-mars-check
 

@@ -1,14 +1,111 @@
 {
-  "ethlib_commit": "bf91b3b058ed8553e3e030ba8254a6eeb517221b",
-  "toolchain": "leanprover/lean4:v4.29.1 with Mathlib v4.29.1 cache",
-  "command": "lake build",
-  "build_ok": false,
-  "jobs_finished": 3543,
-  "jobs_total": 3557,
-  "errors_in_log": 0,
-  "proof_modules_finished": {"Bls_Kzg_Xmss": 42},
-  "not_finished": "EthLib.Cryptography.Proofs.Hash.Blake2s stalled: about 50 minutes with the machine in heavy swap, then three direct retries showed no CPU use. The modules that import it, including the Proofs aggregate, were not reached.",
-  "not_run": ["lake exe check-decls", "pytest of the Python bindings"],
-  "why_not_run": "they need the finished build; a later retry of lake was declined by the session's permission classifier",
-  "reading": "No error in 3,543 finished jobs. This is not a completed proof check."
+  "what": "Results of EthLib's own CI at the audited commit, read from GitHub's check-runs API. Not a rebuild by this repository.",
+  "ethlib_commit": "b8a0cbcdca92afe9330df92344cfd8aea1958857",
+  "source": "https://api.github.com/repos/ethereum/EthLib/commits/b8a0cbcdca92afe9330df92344cfd8aea1958857/check-runs",
+  "read_on": "2026-12-24",
+  "all_success": true,
+  "checks": [
+    {
+      "name": "build",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:24:28Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159497107181"
+    },
+    {
+      "name": "leanchecker (ubuntu-24.04)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:49:44Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678707/job/159495057705"
+    },
+    {
+      "name": "proofs (base-ser-net)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:19:31Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934375"
+    },
+    {
+      "name": "proofs (consensus-forkchoice)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:19:39Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934429"
+    },
+    {
+      "name": "proofs (consensus-rest)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:19:26Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934396"
+    },
+    {
+      "name": "proofs (crypto-core)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:19:19Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934342"
+    },
+    {
+      "name": "proofs (execution)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:19:14Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934292"
+    },
+    {
+      "name": "python",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:18:10Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495059463"
+    },
+    {
+      "name": "soundness",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:18:55Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495059638"
+    },
+    {
+      "name": "spec-exports",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:17:36Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495058983"
+    },
+    {
+      "name": "suites (Python 3.10)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:25:44Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934269"
+    },
+    {
+      "name": "suites (Python 3.11)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:25:16Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934255"
+    },
+    {
+      "name": "suites (Python 3.12)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:25:54Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934236"
+    },
+    {
+      "name": "suites (Python 3.13)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:27:12Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934362"
+    },
+    {
+      "name": "suites (Python 3.14)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:23:54Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934357"
+    },
+    {
+      "name": "suites (Python 3.14t)",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:23:57Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495934318"
+    },
+    {
+      "name": "vectors",
+      "conclusion": "success",
+      "completed_at": "2026-12-24T14:16:34Z",
+      "url": "https://github.com/ethereum/EthLib/actions/runs/51602678903/job/159495060002"
+    }
+  ]
 }

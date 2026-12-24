@@ -4,95 +4,192 @@ import MarsCheck.Ephemeris
 namespace MarsCheck
 
 /-- Plain numbers for `omega`. -/
-theorem numbers : slotDurationMs = 12000 ∧ slotsPerEpoch = 32 ∧ attDueMs = 4000 ∧
-    sourceWindowSlots = 5 ∧ headWindowSlots = 1 :=
-  ⟨by decide, by decide, attDueMs_eq, sourceWindowSlots_eq, headWindowSlots_eq⟩
+theorem numbers : slotDurationMs = 12000 ∧ slotsPerEpoch = 32 ∧ minAttestationInclusionDelay = 1 ∧
+    sourceWindowSlots = 5 ∧ justifyingSlot = 22 ∧ dueMs .fulu = 4000 ∧ dueMs .gloas = 3000 := by
+  decide
 
-/-- No vote counts once the one-way delay passes 376 seconds, from any slot of the epoch. -/
-theorem no_valid_vote_past_376s (i D : Nat) (hi : i < slotsPerEpoch) (hD : 376000 < D) :
-    ¬ valid i D := by
-  obtain ⟨h1, h2, h3, -, -⟩ := numbers
-  rintro ⟨-, hf⟩
-  unfold fresh sendAt at hf
-  rw [h1, h3] at hf
+theorem due_bounds (f : Fork) : 3000 ≤ dueMs f ∧ dueMs f ≤ 4000 := by
+  cases f <;> decide
+
+/-! ## Limits set by the speed of light, for any validator on Mars -/
+
+/-- Past 378 seconds no vote from Mars earns the target flag, whatever is signed and whenever. -/
+theorem no_target_past_378s (i : Nat) (sign D : Int) (hD : 378000 < D) : ¬ TargetFlag i sign D := by
+  obtain ⟨h1, h2, h3, -, -, -, -⟩ := numbers
+  rintro ⟨⟨k, hk⟩, hs⟩
+  unfold CarriedBy at hk
+  rw [h1, h2, h3] at hk
+  omega
+
+/-- The bound is exact, and at it every slot of the epoch still works: sign as soon as the target is
+known, and the vote arrives for the last block that may carry it. -/
+theorem target_at_378s (i : Nat) (hi : i < slotsPerEpoch) : TargetFlag i 378000 378000 := by
+  obtain ⟨h1, h2, h3, -, -, -, -⟩ := numbers
   rw [h2] at hi
+  refine ⟨⟨63, ?_⟩, by omega⟩
+  unfold CarriedBy
+  rw [h1, h2, h3]
   omega
 
-/-- The threshold is exact: at 376 seconds, the last slot of the epoch still has a valid vote. -/
-theorem valid_vote_at_376s : valid 31 376000 := by decide
-
-/-- A head vote must reach Earth within 8 seconds of being sent. -/
-theorem head_vote_needs_8s (i D : Nat) (h : headTimely i D) : D ≤ 8000 := by
-  obtain ⟨h1, -, h3, -, h5⟩ := numbers
-  unfold headTimely arriveAt sendAt at h
-  rw [h1, h3, h5] at h
+/-- Past 408 seconds no vote from Mars earns the source flag. -/
+theorem no_source_past_408s (i : Nat) (sign D : Int) (hi : i < slotsPerEpoch) (hD : 408000 < D) :
+    ¬ SourceFlag i sign D := by
+  obtain ⟨h1, h2, h3, h4, -, -, -⟩ := numbers
+  rintro ⟨⟨k, hk, hw⟩, hs⟩
+  unfold CarriedBy at hk
+  rw [h1, h2, h3] at hk
+  rw [h2] at hi
+  rw [h4] at hw
+  rw [h1, h2] at hs
   omega
 
-/-- A source vote must reach Earth within 56 seconds of being sent. -/
-theorem source_vote_needs_56s (i D : Nat) (h : sourceTimely i D) : D ≤ 56000 := by
-  obtain ⟨h1, -, h3, h4, -⟩ := numbers
-  unfold sourceTimely arriveAt sendAt at h
-  rw [h1, h3, h4] at h
+/-- That bound is exact too, for the last slot of the epoch and a vote signed before the slot begins. -/
+theorem source_at_408s : SourceFlag 31 24000 408000 := by
+  obtain ⟨h1, h2, h3, h4, -, -, -⟩ := numbers
+  refine ⟨⟨36, ?_, by rw [h4]; omega⟩, by rw [h1, h2]; omega⟩
+  unfold CarriedBy
+  rw [h1, h2, h3]
   omega
 
+/-- A head vote needs Mars within 6 seconds. -/
+theorem no_head_past_6s (i : Nat) (sign D : Int) (hD : 6000 < D) : ¬ HeadFlag i sign D := by
+  obtain ⟨h1, h2, h3, -, -, -, -⟩ := numbers
+  rintro ⟨⟨k, hk, hw⟩, hs⟩
+  unfold CarriedBy at hk
+  rw [h1, h2, h3] at hk
+  rw [h3] at hw
+  rw [h1] at hs
+  omega
 
-/-- Some slot of the epoch has a valid vote exactly when the delay is at most 376 seconds. -/
-theorem exists_valid_iff (D : Nat) : (∃ i, i < slotsPerEpoch ∧ valid i D) ↔ D ≤ 376000 := by
+/-- Past 570 seconds no block on Earth can even carry a vote from Mars. -/
+theorem nothing_past_570s (i : Nat) (sign D : Int) (hD : 570000 < D) : ¬ Includable i sign D := by
+  obtain ⟨h1, h2, h3, -, -, -, -⟩ := numbers
+  rintro ⟨⟨k, hk⟩, hs⟩
+  unfold CarriedBy at hk
+  rw [h1, h2, h3] at hk
+  rw [h1, h2] at hs
+  omega
+
+/-- No vote earns the source and the target flag together past 216 seconds. -/
+theorem not_both_past_216s (i : Nat) (sign D : Int) (hi : i < slotsPerEpoch) (hD : 216000 < D) :
+    ¬ (SourceFlag i sign D ∧ TargetFlag i sign D) := by
+  obtain ⟨h1, h2, h3, h4, -, -, -⟩ := numbers
+  rintro ⟨⟨⟨k, hk, hw⟩, -⟩, ⟨-, hs⟩⟩
+  unfold CarriedBy at hk
+  rw [h1, h2, h3] at hk
+  rw [h2] at hi
+  rw [h4] at hw
+  omega
+
+/-! ## A validator that follows the guide -/
+
+/-- `guideTarget` computes the target flag of the guide's vote. -/
+theorem guideTarget_iff (f : Fork) (D i : Nat) (hi : i < slotsPerEpoch) :
+    guideTarget f D i = true ↔ TargetFlag i (guideSign f i D) D := by
+  obtain ⟨h1, h2, h3, -, -, -, -⟩ := numbers
+  rw [h2] at hi
+  unfold guideTarget TargetFlag CarriedBy
+  rw [decide_eq_true_iff, h1, h2, h3]
   constructor
-  · rintro ⟨i, hi, hv⟩
-    by_cases h : D ≤ 376000
-    · exact h
-    · exact absurd hv (no_valid_vote_past_376s i D hi (by omega))
-  · intro h
-    obtain ⟨h1, h2, h3, -, -⟩ := numbers
-    refine ⟨31, by rw [h2]; omega, ?_, ?_⟩
-    · unfold includable arriveAt sendAt lastIncludableSlotStart
-      rw [h1, h2, h3]; omega
-    · unfold fresh sendAt
-      rw [h1, h3]; omega
+  · rintro ⟨a, b⟩
+    exact ⟨⟨63, by omega, by omega, by omega⟩, a⟩
+  · rintro ⟨⟨k, _, b, c⟩, a⟩
+    exact ⟨a, by omega⟩
 
-/-- The ephemeris has 1,527 days. -/
+/-- Under Gloas some slot earns the target flag exactly when the delay is at most 375 seconds. -/
+theorem guide_target_gloas (D : Nat) :
+    (∃ i, i < slotsPerEpoch ∧ guideTarget .gloas D i = true) ↔ D ≤ 375000 := by
+  obtain ⟨h1, h2, -, -, -, -, h7⟩ := numbers
+  unfold guideTarget guideSign
+  simp only [decide_eq_true_iff]
+  rw [h1, h2, h7]
+  constructor
+  · rintro ⟨i, hi, a, _⟩; omega
+  · intro h; exact ⟨31, by omega, by omega, by omega⟩
+
+/-- Under Fulu the bound is 376 seconds. -/
+theorem guide_target_fulu (D : Nat) :
+    (∃ i, i < slotsPerEpoch ∧ guideTarget .fulu D i = true) ↔ D ≤ 376000 := by
+  obtain ⟨h1, h2, -, -, -, h6, -⟩ := numbers
+  unfold guideTarget guideSign
+  simp only [decide_eq_true_iff]
+  rw [h1, h2, h6]
+  constructor
+  · rintro ⟨i, hi, a, _⟩; omega
+  · intro h; exact ⟨31, by omega, by omega, by omega⟩
+
+/-- The guide's vote earns the source flag only within 57 seconds (56 under Fulu). -/
+theorem guide_source_needs_57s (f : Fork) (i D : Nat) (h : GuideSourceFlag f i D) :
+    D ≤ 60000 - dueMs f := by
+  obtain ⟨h1, h2, h3, h4, -, -, -⟩ := numbers
+  have hd := due_bounds f
+  obtain ⟨⟨⟨k, hk, hw⟩, -⟩, -⟩ := h
+  unfold CarriedBy guideSign at hk
+  rw [h1, h2, h3] at hk
+  rw [h4] at hw
+  omega
+
+/-! ## The real distances -/
+
 theorem ephemeris_days : oneWayMs.length = 1527 := by decide +kernel
 
-/-- Mars is never closer than 323 seconds in this window. -/
-theorem every_day_at_least_323s : ∀ D ∈ oneWayMs, 323000 ≤ D := by decide +kernel
+/-- On every day Mars is at least 322.981 seconds away. -/
+theorem every_day_at_least : ∀ D ∈ oneWayMs, 322981 ≤ D := by decide +kernel
 
-/-- So on no day does a Mars validator get a head vote or a source vote. -/
-theorem never_head_or_source_vote : ∀ D ∈ oneWayMs, ∀ i, ¬ headTimely i D ∧ ¬ sourceTimely i D := by
-  intro D hD i
-  have h := every_day_at_least_323s D hD
-  exact ⟨fun hh => by have := head_vote_needs_8s i D hh; omega,
-         fun hs => by have := source_vote_needs_56s i D hs; omega⟩
+/-- On no day can any vote from Mars earn the head flag, or the source and target flags together. -/
+theorem never_head_never_both : ∀ D ∈ oneWayMs, ∀ (i : Nat) (sign : Int), i < slotsPerEpoch →
+    ¬ HeadFlag i sign D ∧ ¬ (SourceFlag i sign D ∧ TargetFlag i sign D) := by
+  intro D hD i sign hi
+  have h := every_day_at_least D hD
+  exact ⟨no_head_past_6s i sign D (by omega), not_both_past_216s i sign D hi (by omega)⟩
 
-/-- On 119 of the 1,527 days a Mars validator can have any vote count at all. -/
-theorem days_with_a_valid_vote : oneWayMs.countP (fun D => decide (D ≤ 376000)) = 119 := by decide +kernel
-
-/-- Number of slots of an epoch in which a vote can count, at delay `D`. -/
-def validSlots (D : Nat) : Nat := (List.range slotsPerEpoch).countP (fun i => decide (valid i D))
-
-/-- At 323 seconds or more, at most 5 of the epoch's 32 slots have a vote that can count. -/
-theorem at_most_5_valid_slots (D : Nat) (hD : 323000 ≤ D) : validSlots D ≤ 5 := by
-  have key : ∀ i ∈ List.range slotsPerEpoch, decide (valid i D) = true → decide (27 ≤ i) = true := by
-    intro i hi hv
-    have hv' : valid i D := of_decide_eq_true hv
-    obtain ⟨h1, -, h3, -, -⟩ := numbers
-    obtain ⟨-, hf⟩ := hv'
-    unfold fresh sendAt at hf
-    rw [h1, h3] at hf
-    exact decide_eq_true (by omega)
-  have := List.countP_mono_left key
-  have h5 : (List.range slotsPerEpoch).countP (fun i => decide (27 ≤ i)) = 5 := by decide
-  unfold validSlots
+/-- On no day does a validator that follows the guide earn the source flag. -/
+theorem guide_never_source : ∀ D ∈ oneWayMs, ∀ (f : Fork) (i : Nat), ¬ GuideSourceFlag f i D := by
+  intro D hD f i hs
+  have h := every_day_at_least D hD
+  have := guide_source_needs_57s f i D hs
   omega
 
-/-- So the share of the epoch's attestation reward a Mars validator can earn is at most
-`5 * timelyTargetWeight` out of `slotsPerEpoch * (source + target + head)`: 130 / 1728, about 7.5%.
-(Only the target flag is reachable, so each valid slot pays at most the target weight.) -/
-theorem reward_at_most_130_of_1728 (D : Nat) (hD : 323000 ≤ D) :
-    validSlots D * timelyTargetWeight ≤ 130 ∧
-    slotsPerEpoch * (timelySourceWeight + timelyTargetWeight + timelyHeadWeight) = 1728 :=
-  ⟨by have h := at_most_5_valid_slots D hD
-      have hw : timelyTargetWeight = 26 := by decide
-      rw [hw]; omega, by decide⟩
+/-- The target flag is within reach of light on 123 of the 1,527 days. -/
+theorem days_target_possible : oneWayMs.countP (fun D => decide (D ≤ 378000)) = 123 := by decide +kernel
+
+/-- The source flag is on 161. -/
+theorem days_source_possible : oneWayMs.countP (fun D => decide (D ≤ 408000)) = 161 := by decide +kernel
+
+/-- A validator that follows the guide gets a target vote on 119, under the fork in force each day. -/
+theorem days_guide_target :
+    (oneWayMs.take fuluDays).countP (fun D => decide (D ≤ 376000)) +
+    (oneWayMs.drop fuluDays).countP (fun D => decide (D ≤ 375000)) = 119 := by decide +kernel
+
+/-- At these distances the guide earns the target flag in at most 5 of the 32 slots. -/
+theorem guide_at_most_5_slots (f : Fork) (D : Nat) (hD : 322981 ≤ D) : guideTargetSlots f D ≤ 5 := by
+  obtain ⟨h1, h2, -, -, -, -, -⟩ := numbers
+  have hd := due_bounds f
+  have key : ∀ i ∈ List.range slotsPerEpoch, guideTarget f D i = true → decide (27 ≤ i) = true := by
+    intro i _ hv
+    unfold guideTarget guideSign at hv
+    rw [decide_eq_true_iff, h1, h2] at hv
+    exact decide_eq_true (by omega)
+  have mono := List.countP_mono_left key
+  have five : (List.range slotsPerEpoch).countP (fun i => decide (27 ≤ i)) = 5 := by decide
+  unfold guideTargetSlots
+  omega
+
+/-- So its penalties always exceed its rewards: over an epoch's slots it nets at most -1020 where a
+perfect validator nets 1728, a loss of at least 59%. -/
+theorem guide_always_loses (f : Fork) (D : Nat) (hD : 322981 ≤ D) :
+    netWeight (guideTargetSlots f D) ≤ -1020 ∧
+    slotsPerEpoch * (timelySourceWeight + timelyTargetWeight + timelyHeadWeight) = 1728 := by
+  have h := guide_at_most_5_slots f D hD
+  have hs : timelySourceWeight = 14 := by decide
+  have ht : timelyTargetWeight = 26 := by decide
+  have hn : slotsPerEpoch = 32 := by decide
+  refine ⟨?_, by decide⟩
+  unfold netWeight
+  rw [hs, ht, hn]
+  omega
+
+/-- A validator that waits for the target and signs late does earn: 12 of 54 for each vote, 22%. -/
+theorem waiting_nets : netWeight slotsPerEpoch = 384 := by decide
 
 end MarsCheck

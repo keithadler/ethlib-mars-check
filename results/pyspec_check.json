@@ -1,0 +1,42 @@
+{
+  "consensus_specs_commit": "f6c5571616b2e22b1975a7da6757a026f909c49b",
+  "preset": "mainnet",
+  "forks": {
+    "fulu": {
+      "verdicts_compared": 2877,
+      "of_which_the_spec_gave": {
+        "includable": 2292,
+        "source": 836,
+        "target": 1692,
+        "head": 288
+      },
+      "slots_to_finality": [
+        64,
+        95
+      ]
+    },
+    "gloas": {
+      "verdicts_compared": 2813,
+      "of_which_the_spec_gave": {
+        "includable": 2228,
+        "source": 809,
+        "target": 1633,
+        "head": 288
+      },
+      "slots_to_finality": [
+        65,
+        96
+      ]
+    }
+  },
+  "mismatches": [],
+  "leak": {
+    "epochs": 4686,
+    "balance_gwei": 16745200776
+  },
+  "sizes_bytes": {
+    "data_column_sidecar_at_max_blobs": 44072,
+    "light_client_finality_update": 1448,
+    "light_client_update": 26424
+  }
+}

@@ -1,4 +1,8 @@
-"""The model's claims, each checked against the specification's own numbers."""
+"""The model's claims, each checked against the specification's own numbers.
+
+`tools/check_pyspec.py` is the stronger check: it asks the executable specification. Its recorded
+result is tested in `test_results.py`. These tests need nothing but this repository.
+"""
 import sys
 from pathlib import Path
 
@@ -7,92 +11,103 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from marscheck import model, orbit  # noqa: E402
+from marscheck import model  # noqa: E402
 
 SPEC = model.load_spec()
-P = model.Params.from_spec(SPEC)
+P = {f: model.Params.from_spec(SPEC, f) for f in model.FORKS}
+FULU, GLOAS = P["fulu"], P["gloas"]
+both = pytest.mark.parametrize("p", P.values(), ids=P)
+
+
+def slots(p, D, flag, who):
+    return [i for i in range(p.slots) if getattr(who(p, i, D), flag)]
 
 
 def test_parameters_come_from_the_spec():
-    assert P.slot_s == 12.0
-    assert P.att_due_s == 4.0          # (3333 * 12000 + 5000) // 10000 ms
-    assert P.slots_per_epoch == 32
-    assert P.source_window_slots == 5  # isqrt(32)
-    assert P.head_window_slots == 1
-    assert (P.w_source, P.w_target, P.w_head) == (14, 26, 14)
-    assert P.epoch_s == 384.0
+    assert (FULU.due_ms, GLOAS.due_ms) == (4000, 3000)     # 3333 and 2500 basis points of a slot, rounded
+    for p in P.values():
+        assert (p.slot_ms, p.slots, p.epoch_ms) == (12_000, 32, 384_000)
+        assert (p.source_window, p.head_window) == (5, 1)  # isqrt(32) and 1
+        assert (p.w_source, p.w_target, p.w_head) == (14, 26, 14)
+        assert p.justifying_slot == 22                     # 22 of 32 slots is the first share over two thirds
 
 
-def test_rules_still_match_the_code_they_cite():
-    # extract_spec.py refuses to run unless these exact lines exist in the spec
-    for name in ("source_timely", "head_timely", "source_must_match", "inclusion_window",
-                 "min_inclusion_delay", "leak_trigger"):
-        assert SPEC["rules"][name]["code"]
+def test_rules_still_carry_the_code_they_were_read_from():
+    assert len(SPEC["rules"]) == 20
+    assert all(r["code"] and ":" in r["source"] for r in SPEC["rules"].values())
 
 
-def test_validator_beside_earth_gets_everything():
-    for i in range(P.slots_per_epoch):
-        v = model.attest(P, i, 0.5)  # half a second away
-        assert v.valid and v.target and v.source and v.head
-        assert v.reward_share(P) == 1.0
+@both
+def test_validator_beside_earth_gets_everything(p):
+    for who in (model.guide, model.best):
+        s = model.epoch_summary(p, 500, who)
+        assert s["reward_share"] == s["net_share"] == 1.0
 
 
-def test_head_vote_needs_the_message_in_the_next_slot():
-    assert model.attest(P, 5, 7.9).head
-    assert not model.attest(P, 5, 8.1).head
+@both
+@pytest.mark.parametrize("who", ("guide", "best"))
+@pytest.mark.parametrize("flag", ("head", "source", "target", "includable"))
+def test_limits_are_exact(p, who, flag):
+    """The closed forms agree with trying every slot, on both sides of the edge and far beyond it."""
+    edge, fn = model.limits_ms(p)[who][flag], getattr(model, who)
+    if who == "best" and flag == "source":
+        # `best` picks the vote with the higher net result, so ask for the flag itself.
+        fn = lambda p, i, D: model._verdict(p, i, D - p.epoch_ms, D, True, False, False)  # noqa: E731
+    assert slots(p, edge, flag, fn)
+    assert not slots(p, edge + 1, flag, fn)
+    for D in range(edge + 1000, 1_300_000, 7_001):
+        assert not slots(p, D, flag, fn)
 
 
-def test_source_vote_window_is_five_slots():
-    assert model.attest(P, 5, 55.9).source
-    assert not model.attest(P, 5, 56.1).source
+def test_the_limits_the_readme_states():
+    assert model.limits_ms(FULU)["guide"] == {"head": 4000, "source": 56_000, "target": 376_000, "includable": 436_000}
+    assert model.limits_ms(GLOAS)["guide"] == {"head": 3000, "source": 57_000, "target": 375_000, "includable": 435_000}
+    for p in P.values():
+        assert model.limits_ms(p)["best"] == {"head": 6000, "source": 408_000, "target": 378_000, "includable": 570_000}
 
 
-def test_no_valid_attestation_once_the_delay_exceeds_the_last_slot_of_the_epoch():
-    last = (P.slots_per_epoch - 1) * P.slot_s + P.att_due_s  # 376 s
-    assert model.attest(P, 31, last - 0.1).valid
-    assert not model.attest(P, 31, last + 0.1).valid
-    for i in range(P.slots_per_epoch):
-        assert not model.attest(P, i, 377).valid
+@both
+def test_no_strategy_beats_best(p):
+    """`best` tries three moments to sign. No other moment does better, on a one second grid."""
+    for D in (1_000, 5_000, 90_000, 215_000, 217_000, 322_981, 377_000, 379_000, 407_000, 409_000, 569_000, 571_000):
+        for i in (0, 1, 15, 26, 27, 30, 31):
+            top = model.best(p, i, D).net(p)
+            for sign in range(D - p.epoch_ms, 2 * p.epoch_ms, 1000):
+                v = model._verdict(p, i, sign, D, True, sign >= D, sign >= i * p.slot_ms + D)
+                assert v.net(p) <= top
 
 
-def test_the_inclusion_window_closes_at_the_end_of_the_next_epoch():
-    # slot 0 of an epoch has the longest window: 63 slots minus the 4 s attestation delay
-    edge = 63 * P.slot_s - P.att_due_s
-    assert model.attest(P, 0, edge).includable
-    assert not model.attest(P, 0, edge + 0.1).includable
+@both
+def test_what_a_mars_validator_gets_at_the_closest_day(p):
+    D = 322_981
+    g = [model.guide(p, i, D) for i in range(p.slots)]
+    assert [i for i, v in enumerate(g) if v.target] == [27, 28, 29, 30, 31]
+    assert not any(v.source or v.head for v in g)
+    assert sum(v.net(p) for v in g) == 5 * (26 - 14) - 27 * (26 + 14) == -1020
+    b = [model.best(p, i, D) for i in range(p.slots)]
+    assert all(v.target and not v.source and not v.head for v in b)
+    assert sum(v.net(p) for v in b) == 32 * (26 - 14) == 384
 
 
-def test_reward_share_is_monotone_in_distance():
-    shares = [model.epoch_summary(P, d)["reward_share"] for d in range(0, 500, 10)]
-    assert all(a >= b for a, b in zip(shares, shares[1:]))
+def test_a_missed_head_is_not_charged_but_a_missed_source_or_target_is():
+    assert model.Verdict(True, source=True, target=True).net(GLOAS) == 14 + 26
+    assert model.Verdict(True, target=True).net(GLOAS) == 26 - 14
+    assert model.Verdict(False).net(GLOAS) == -(14 + 26)
 
 
-def test_target_alone_is_just_under_half_of_the_reward():
-    assert model.Verdict(True, True, True, True, False, False).reward_share(P) == pytest.approx(26 / 54)
+def test_settlement():
+    # Two crossings, a wait of 0 to 1 slot for a block, and 64-95 slots (Fulu) or 65-96 (Gloas) to finality.
+    assert model.settlement_ms(FULU, 100_000) == (200_000 + 64 * 12_000, 200_000 + 96 * 12_000)
+    assert model.settlement_ms(GLOAS, 100_000) == (200_000 + 65 * 12_000, 200_000 + 97 * 12_000)
 
 
-def test_settlement_includes_both_crossings_and_two_epochs():
-    lo, hi = model.settlement_seconds(P, 100.0)
-    assert lo == 100 + 65 * 12 + 100
-    assert hi == 100 + 12 + 96 * 12 + 100
-    assert lo < hi
-
-
-def test_ephemeris_matches_known_geometry():
-    days = orbit.load(next((ROOT / "data").glob("horizons_mars_*.txt")))
-    assert len(days) == 1527
-    assert days[0].date.isoformat() == "2026-10-27"
-    # Mars is never closer than ~0.37 AU (3 min) nor farther than ~2.7 AU (22.5 min)
-    assert all(150 < d.one_way_s < 1400 for d in days)
-    # light takes 499.0 s per AU
-    assert orbit.AU_LIGHT_SECONDS == pytest.approx(499.0048, abs=1e-4)
-    # opposition elongation approaches 180 degrees, conjunction approaches 0
-    assert max(d.elongation_deg for d in days) > 170
-    assert min(d.elongation_deg for d in days) < 1
-
-
-def test_every_day_has_no_head_or_source_vote():
-    import csv
-    rows = list(csv.DictReader(open(ROOT / "results" / "daily.csv")))
-    assert all(float(r["head_share"]) == 0 and float(r["source_share"]) == 0 for r in rows)
-    assert min(float(r["one_way_s"]) for r in rows) > 56  # nearest Mars gets is far past the cutoffs
+def test_leak():
+    got = model.leak(SPEC)
+    assert (got["epochs"], got["balance_gwei"]) == (4686, 16_745_200_776)
+    # Mars has to hold about 48.5% for the leak to reach ejection. Just below, finality comes back first.
+    share = got["ejects_only_above_share"]
+    assert share == pytest.approx(0.4848, abs=1e-4)
+    assert model.leak_epochs_until_finality(SPEC, share - 0.001) < got["epochs"] - 1
+    # A third or less never stops finality at all.
+    assert model.leak_epochs_until_finality(SPEC, 0.333) == 0
+    assert [model.leak_epochs_until_finality(SPEC, s) for s in (0.35, 0.40, 0.45)] == [1569, 2948, 4044]

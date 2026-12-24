@@ -10,132 +10,197 @@ Ethereum primitives written in Lean:
 
 ## Short answers
 
-**It covers a slice.** I checked a 16-item list of Ethereum primitives (my own list, in `src/marscheck/audit.py`) against EthLib's source. 8 are in it:
-BLS12-381 `FastAggregateVerify` and public-key aggregation, KZG blob proofs (EIP-4844), KZG cells and
-recovery (PeerDAS, EIP-7594), XMSS, SHA-256, SSZ (a pinned dependency, not EthLib's own code) and the
-libp2p varint. 8 are not: BLS signing, the beacon state transition, fork choice, Keccak-256, secp256k1,
-RLP, the Merkle-Patricia trie and the EVM. EthLib says it is a library of primitives. That is accurate,
-and it is the consensus-layer cryptography.
+**It now covers most of what I looked for.** I checked a 16-item list of Ethereum building blocks (my
+own list, in `src/marscheck/audit.py`) against EthLib's source on December 24, 2026. 15 are defined in
+it, from BLS signatures and KZG proofs to the EVM, the beacon state transition and fork choice. The one
+that is not is XMSS, the post-quantum signature scheme, which EthLib removed on December 4, 2026.
+Defined is not the same as proved correct: see [the audit](#the-ethlib-audit).
 
-**The library does not care about Mars.** Its source reads no clock, no network, no randomness
-(`results/coverage.json`, `time_and_io` is empty). Verifying a signature or a KZG proof gives the same
-answer 20 light-minutes away.
+**The library does not care about Mars.** Nothing in its source can read a clock, a network or
+randomness (`results/coverage.json`, `time_and_io` is empty). Verifying a signature or a KZG proof gives
+the same answer 20 light-minutes away.
 
-**Ethereum's consensus timing does.** A validator on Mars cannot take part:
+**Ethereum's consensus timing does.** Each validator votes once per epoch (32 slots, 6.4 minutes). A
+vote has three parts that earn a reward: the source, the target and the head. From October 27, 2026 to
+December 31, 2030:
 
-| what | result |
+| what | a validator that follows the guide | the best any validator could do |
+| --- | --- | --- |
+| Head vote possible | within 3 s of Earth | within 6 s |
+| Source vote possible | within 57 s | within 408 s |
+| Target vote possible | within 375 s | within 378 s |
+| Source and target in one vote | within 57 s | within 216 s |
+| Days with a target vote | 119 of 1,527 (7.8%) | 123 (8.1%) |
+| Slots that earn it on those days | at most 5 of 32 | all 32 |
+| Days with a head vote | none | none |
+| Attestation rewards minus penalties, at best | **a 59% loss** | **a 22% gain** |
+| The same, on most days | a 74% loss | a 74% loss |
+
+The nearest Mars gets in that time is 323 s (5.4 minutes, on March 29 to 30, 2029). The farthest is 1,270 s (21.2
+minutes). Gains and losses are shares of what a perfect validator earns from attesting.
+
+* **Following the guide** means signing when your slot's block arrives, or at the deadline if it has not:
+  3 seconds into the slot. (The table uses the rules of the Gloas fork, which mainnet is scheduled to
+  adopt on January 26, 2027. Until then the deadline is 4 seconds, and the three limits are 4, 56 and
+  376 s.)
+* **The best any validator could do** is to ignore the deadline. Mars waits until it has seen the epoch's
+  first block, then signs. The vote reaches Earth minutes late, but a block may still carry it until the
+  end of the next epoch. That works from January 24 to March 19, 2027 and from February 25 to May 3, 2029,
+  if proposers on Earth pick up votes that old. Only the speed of light limits this column, so a "none"
+  there holds for every strategy.
+
+| what else | result |
 | --- | --- |
-| One-way light time, 2026-2030 | 323 s (5.4 min) to 1,270 s (21.2 min) |
-| Head vote must reach Earth within | 8 s |
-| Source vote must reach Earth within | 56 s |
-| Any vote can count only if one-way delay is under | 376 s |
-| Days with any valid Mars vote | 119 of 1,527 (7.8%) |
-| Best share of votes valid on those days | 15.6% |
-| Best share of the full attestation reward | 7.5% |
-| A head or source vote, ever | never |
-| A Mars-submitted transaction, seen finalized from Mars | 24 to 62 minutes |
-| One data-availability sample, round trip | 646 s at best (a vote is due in 4 s) |
-| Days behind the Sun, no link | 50 |
-
-What does work from Mars: a light client (it follows Earth at most 0.35 h behind, and its sync
-committee changes every 27.3 h), and ordinary transactions, slowly. That is the speed of light, not a
-design flaw.
+| A transaction sent from Mars, seen finalized from Mars | 24 to 62 minutes |
+| A light client on Mars | works: 5 to 21 minutes behind, about 32 bit/s |
+| Data-availability sampling before the vote is due | fails: columns arrive 323 s late at best, the vote is due in 3 |
+| A full node at the blob cap (21 blobs a block) | fails on today's link: 235 kbit/s for its sampled columns alone, against 2 kbit/s |
+| Days with the Sun in the way | 33, in two stretches (March 13 to 29, 2028; May 18 to June 2, 2030) |
 
 ## Proved in Lean
 
-The core of the Mars result is now a theorem, not just a model. `lean/` is a small core-Lean project
-(no Mathlib, Lean 4.29.1). Its definitions restate the specification's attestation rules; its inputs
-are generated, not typed in (`tools/gen_lean.py` writes `Spec.lean` from the spec constants and
-`Ephemeris.lean` from the NASA/JPL data). It proves:
+The limits above are theorems. `lean/` is a small core-Lean project (no Mathlib, Lean 4.29.1). Its
+definitions restate the specification's attestation rules. Its inputs are generated, not typed in:
+`tools/gen_lean.py` writes `Spec.lean` from the spec constants and `Ephemeris.lean` from the NASA/JPL
+data.
 
 | theorem | statement |
 | --- | --- |
-| `no_valid_vote_past_376s` | past 376 s one-way delay, no slot of an epoch has a vote that can count |
-| `valid_vote_at_376s` | the bound is exact: at 376 s the last slot still has one |
-| `head_vote_needs_8s`, `source_vote_needs_56s` | a head vote needs the message to arrive within 8 s, a source vote within 56 s |
-| `never_head_or_source_vote` | on no day of the ephemeris does a Mars validator get either |
-| `days_with_a_valid_vote` | a vote can count on exactly 119 of the 1,527 days |
-| `at_most_5_valid_slots`, `reward_at_most_130_of_1728` | at 323 s or more, at most 5 of 32 slots count, at most 130/1728 (7.5%) of the attestation reward |
+| `no_target_past_378s`, `target_at_378s` | past 378 s one way, no vote earns the target flag, whatever is signed and whenever; at 378 s every slot still can |
+| `no_source_past_408s`, `source_at_408s` | the same for the source flag at 408 s, where the last slot still can |
+| `no_head_past_6s`, `not_both_past_216s` | no head flag past 6 s, no vote with both source and target past 216 s |
+| `nothing_past_570s` | past 570 s no block on Earth can even carry a vote from Mars |
+| `never_head_never_both` | on no day of the ephemeris can any vote earn the head flag, or source and target together |
+| `guide_target_gloas`, `guide_target_fulu` | following the guide, a target vote is possible exactly up to 375 s (Gloas) or 376 s (Fulu) |
+| `guide_never_source` | following the guide, there is no source vote on any day |
+| `days_target_possible`, `days_guide_target` | 123 days for any strategy, 119 following the guide |
+| `guide_at_most_5_slots`, `guide_always_loses` | at 322.981 s or more the guide earns the target in at most 5 of 32 slots, and nets at most −1020 of 1728: a 59% loss |
+| `waiting_nets` | signing late in all 32 slots nets +384 of 1728: 22% |
 
-Checked three ways: `lake build` (axioms: `propext`, `Quot.sound` only, no `sorry`, no `native_decide`),
-Lean Studio's `verify`, which re-checks all 40 declarations with Tenet, an independent Lean kernel
-(40 verified, 0 resting on an assumption, 0 rejected), and `tests/test_lean_data.py`, which confirms
-the Lean inputs and stated numbers equal the Python model's.
+They are checked three ways:
 
-What this does and does not prove: it proves the consequences of the rules as written in
-`lean/MarsCheck/Rules.lean`. Whether those rules are the specification's rules is the author's reading
-of the specification text, with the generous choice wherever it leaves room. It is not checked against
-an executable spec. The Lean is the author's own, separate from EthLib's.
+* `lake build` compiles them. They contain no `sorry` and no `native_decide`, and rest only on Lean's
+  standard axioms (`propext`, `Quot.sound` and, in the two exactness theorems, `Classical.choice`).
+* `leanchecker`, which ships with Lean, replays every declaration through the kernel.
+* `tests/test_lean_data.py` confirms that the Lean inputs and the numbers in the theorems equal the
+  Python model's.
+
+The theorems are about the rules as written in `lean/MarsCheck/Rules.lean`. The next section is the
+evidence that those are Ethereum's rules. The Lean is my own, separate from EthLib's.
+
+## Checked against Ethereum's executable specification
+
+`tools/check_pyspec.py` asks the same questions of the
+[consensus-specs](https://github.com/ethereum/consensus-specs) Python specification, version 1.7.3. For
+both forks it builds a healthy chain with the specification's own `state_transition`, builds the vote a
+Mars validator would send from the blocks it could have seen, and runs `process_attestation` on it. It
+does this for all 32 slots at every limit in the table, one millisecond either side, and at delays in
+between.
+
+**5,690 votes compared, 0 disagreements** (`results/pyspec_check.json`). They are not all refusals: the
+specification gave 3,325 of them the target flag, 1,645 the source flag and 576 the head flag. The same
+run confirms how many slots a block waits to be finalized (64 to 95 under Fulu, 65 to 96 under Gloas) and
+replays the inactivity leak to the same epoch and the same balance, to the gwei. Signatures were switched
+off, and each chain had 96 validators, three to a slot: the rules do not depend on the number.
 
 ## How the Mars part works
 
-Nothing is typed in by hand.
-
-* `tools/extract_spec.py` reads every number and rule out of a clone of
-  [ethereum/consensus-specs](https://github.com/ethereum/consensus-specs) (commit
-  `8a80ffa82bd49aac0dd6db17f9e8150aa257fbc2`) with its line number, and refuses to run if the code a
-  rule is read from is not there. Output: `data/spec_constants.json`.
-* `data/horizons_mars_*.txt` is the raw reply of NASA/JPL Horizons for Mars as seen from the center of
-  the Earth, one row a day, 2026-10-27 to 2030-12-31. Light time is range times 499.004783836 s/AU.
-* `src/marscheck/model.py` applies the specification's rules to a validator `D` seconds away:
-  * an attestation can be included only while its target epoch is the current or previous one, so it
-    dies at the end of the next epoch (`electra/beacon-chain.md`, `process_attestation`);
-  * its source must equal the justified checkpoint, which moves every epoch, so a validator that sees
-    the chain `D` seconds late has the new epoch's checkpoints only `D` seconds into the epoch;
-  * the source flag needs inclusion within `isqrt(32)` = 5 slots, the head flag within 1 slot
-    (`deneb/beacon-chain.md`).
+* `tools/extract_spec.py` reads every protocol number and rule out of a clone of consensus-specs (v1.7.3,
+  commit `f6c5571616b2e22b1975a7da6757a026f909c49b`) with its line number. It stops if the code a rule is
+  read from is not there. Output: `data/spec_constants.json`.
+* `data/horizons_mars_*.txt` is the raw reply of [NASA/JPL Horizons](https://ssd.jpl.nasa.gov/horizons/)
+  for Mars as seen from the center of the Earth, one row a day at 00:00 UT. Light time is the range times
+  499.004783836 s/AU.
+* `src/marscheck/model.py` applies the rules to a validator `D` milliseconds away:
+  * a block can carry a vote until the last slot of the next epoch (`deneb/beacon-chain.md`,
+    `process_attestation`);
+  * the target is the root of the epoch's first block, so nobody on Mars can name it before its light
+    arrives. **This is what sets the 375 to 378 s limits;**
+  * the source must equal the justified checkpoint, or no block may carry the vote. Its flag also needs
+    inclusion within `isqrt(32)` = 5 slots, and the head flag within 1 slot;
+  * a missed source or target costs its full weight. A missed head costs nothing (`altair/beacon-chain.md`).
 * `tools/run_model.py` runs it over all 1,527 days. `tools/make_images.py` draws the images from the
   results.
 
-The model reads the rules generously (Earth's epoch-start block is assumed available the instant the
-epoch begins; a block proposer takes a vote right up to the start of its slot), so a "no" is firm.
-
 ## What this does not show
 
-* **No executable-spec run.** The model and the Lean proofs are a reading of the specification text
-  and constants. I did not run them against the consensus-specs executable Python spec, so a subtle
-  rule I misread would not be caught by that. The numbers cite exact spec lines so it can be checked
-  by eye.
-* **It assumes the chain finalizes every epoch**, which is the normal state. During a stall, the
-  source-freshness rule loosens.
-* **The leak figure applies only if Mars held more than a third of the stake.** Then the chain stops
-  finalizing and the inactivity leak ejects the silent stake in 4,822 epochs (21.4 days). With less,
-  Mars validators are simply penalized for missed votes and stay in.
-* **Bandwidth uses one orbiter's published link**: 0.5 to 4 Mbit/s, data sent 10 to 11 hours of every
-  24 ([NASA/JPL MRO communications](https://webarchive.library.unt.edu/web/20130308105753/http://mars.jpl.nasa.gov/mro/mission/communications)).
-  A dedicated Earth-Mars network would change that. The 1.835 Mbit/s figure is the blob cap (21 blobs
-  a block); real blocks carry fewer.
-* **The 3 degree blackout cut is my assumption**, not a Horizons output.
-* **Only Ethereum's consensus timing is modeled.** Not rollups, not a purpose-built interplanetary
-  design, which would not look like this at all.
+* **"None" means 2026 to 2030.** Mars comes closer later: 211 s on July 5, 2033 and 190 s on September 12,
+  2035. Under 216 s, some votes could earn source and target together. Head votes stay out of reach.
+* **It assumes a healthy network, and reads it in the validator's favor.** Every slot has a block, blocks
+  appear the instant their slot starts, everyone else votes on time, proposers include whatever has
+  arrived, and Earth adds no delay of its own. If the first slots of an epoch are empty, the target is an
+  older block and Mars learns it 12 s sooner for each one.
+* **Only attestations are scored.** Block proposals, sync committees and the payload committee that Gloas
+  adds have deadlines of seconds, so they are worse, but they are not modeled.
+* **The inactivity leak applies only if Mars holds more than a third of the stake.** Then finality stops
+  and silent validators bleed. If Mars holds more than about 48.5%, they are ejected after 4,686 epochs
+  (20.8 days). With less, the leak shrinks Mars's share below a third first and finality comes back: after
+  1,569 epochs at 35%, 2,948 at 40%, 4,044 at 45%.
+* **The link is one orbiter's.** 2,000 bit/s is the highest command rate to NASA's Mars Reconnaissance
+  Orbiter. The way home is far faster, up to 6 Mbit/s
+  ([DESCANSO, chapter 6](https://descanso.jpl.nasa.gov/monograph/series13/DeepCommo_Chapter6--141029.pdf)).
+  A dedicated Earth-to-Mars network would change this. Real blocks also carry fewer blobs than the cap.
+* **The Sun cut is approximate.** I count a day as dark when Mars is within 2 degrees of the Sun. NASA
+  described its 2015 pause in commands
+  [the same way](https://lasp.colorado.edu/maven/2015/06/03/mars-missions-to-pause-commanding-in-june-due-to-sun/),
+  and its [2019](https://www.jpl.nasa.gov/news/whats-mars-solar-conjunction-and-why-does-it-matter/) and
+  [2023](https://www.nasa.gov/solar-system/planets/mars/nasas-mars-fleet-will-still-conduct-science-while-lying-low/)
+  pauses also began and ended within 0.2 degrees of that (`tests/test_orbit.py`).
+* **The Gloas date is a schedule.** It is epoch 505600 in the specification's mainnet configuration. No
+  later fork has a date there.
+* **Distances run from planet center to planet center**, once a day. Standing on the near sides saves about
+  0.03 s, and the true closest moment is 0.01 s nearer than the closest daily row.
+* **Only Ethereum's consensus timing is modeled.** Not rollups, and not a design built for the distance.
 
 ## The EthLib audit
 
-`src/marscheck/audit.py` reads a checkout of EthLib and decides each row from a file or an exported
-C symbol, never from a claim. At commit `bf91b3b058ed8553e3e030ba8254a6eeb517221b`: 36 exported
-entry points, 8 of 16 checklist primitives, `sorry` and `axiom` absent, and two `native_decide` known
-answers in the XMSS proofs, both already in EthLib's own `scripts/check_decls_baseline.txt`.
-I also tried to rebuild its proofs with `lake build`. **That did not finish.** 3,543 of 3,557 jobs
-completed with no error, covering the library and 42 of the BLS, KZG and XMSS proof modules, then
-`Proofs/Hash/Blake2s.lean` stalled on a machine with 12 GB of memory in heavy swap, and I could not get
-it through. So `lake exe check-decls` and EthLib's own Python vector tests were not run here. Treat the
-verification as unfinished, not as passed (`results/ethlib_verification.json`).
+`src/marscheck/audit.py` reads a checkout of EthLib. A row is "yes" only when the library's own code, not
+a comment, a test or a proof, contains a definition of that thing. The file and line are recorded.
+
+At commit `b8a0cbcdca92afe9330df92344cfd8aea1958857` (December 24, 2026):
+
+* 15 of 16 checklist items are defined, among 6,972 definitions and 649 exported C symbols. At the commit
+  this repository first used (`bf91b3b0`, October 2026) it was 8 of 16.
+* The source has no `sorry`, no `axiom` and no `native_decide`.
+* **Defined is not proved.** EthLib's own
+  [SOUNDNESS.md](https://github.com/ethereum/EthLib/blob/b8a0cbcdca92afe9330df92344cfd8aea1958857/SOUNDNESS.md)
+  counts 1,684 consensus rules that some theorem mentions at the newest fork, and 107 whose main contract
+  is proved.
+* **I did not rebuild its proofs.** EthLib's own CI did, at this commit, and every job I list in
+  `results/ethlib_verification.json` succeeded, including the proof builds and a `leanchecker` replay.
 
 ![Coverage](images/1-what-ethlib-covers.png)
 
 ## Run it
 
 ```sh
-cd lean && lake build                       # the proofs (core Lean, no Mathlib)
-cd ..
+(cd lean && lake build)                     # the proofs (core Lean, no Mathlib)
+(cd lean && lake env leanchecker MarsCheck.Spec MarsCheck.Rules MarsCheck.Ephemeris MarsCheck.Theorems)
+
 python3 -m venv .venv && .venv/bin/pip install matplotlib numpy pytest
-git clone https://github.com/ethereum/consensus-specs      # then check out the pinned commit
-git clone https://github.com/ethereum/EthLib
-.venv/bin/python tools/extract_spec.py consensus-specs > data/spec_constants.json
-PYTHONPATH=src .venv/bin/python -m marscheck.audit EthLib > results/coverage.json
-.venv/bin/python tools/run_model.py
+.venv/bin/python tools/run_model.py         # results/daily.csv and results/mars_timing.json
 .venv/bin/python tools/make_images.py
 .venv/bin/python -m pytest
+```
+
+To rebuild the inputs from their sources as well:
+
+```sh
+git clone https://github.com/ethereum/consensus-specs && git -C consensus-specs checkout v1.7.3
+git clone https://github.com/ethereum/EthLib && git -C EthLib checkout b8a0cbcdca92afe9330df92344cfd8aea1958857
+.venv/bin/python tools/extract_spec.py consensus-specs > data/spec_constants.json
+.venv/bin/python tools/gen_lean.py
+PYTHONPATH=src .venv/bin/python -m marscheck.audit EthLib > results/coverage.json
+```
+
+The comparison with the executable specification needs its own environment (Python 3.13) and takes
+about 5 minutes:
+
+```sh
+python3.13 -m venv spec-env && spec-env/bin/pip install "./consensus-specs[test]"
+(cd consensus-specs && ../spec-env/bin/python -m pysetup.generate_specs --all-forks)
+PYTHONPATH=consensus-specs/tests/core/pyspec:consensus-specs \
+  spec-env/bin/python tools/check_pyspec.py > results/pyspec_check.json
 ```
 
 ![Light time](images/2-light-time-vs-the-clock.png)
